@@ -208,6 +208,11 @@ static void TestParseDouble() {
     TEST_DOUBLE(fullPrecision, "0.0", 0.0);
     TEST_DOUBLE(fullPrecision, "-0.0", -0.0); // For checking issue #289
     TEST_DOUBLE(fullPrecision, "0e100", 0.0); // For checking issue #1249
+    TEST_DOUBLE(fullPrecision, "0e309", 0.0); // Zero with an exponent beyond the range of double
+    TEST_DOUBLE(fullPrecision, "0.0e400", 0.0);
+    TEST_DOUBLE(fullPrecision, "-0E768", -0.0);
+    TEST_DOUBLE(fullPrecision, "0.000e+2147483647", 0.0);
+    TEST_DOUBLE(fullPrecision, "0e+9223372036854775807", 0.0);
     TEST_DOUBLE(fullPrecision, "1.0", 1.0);
     TEST_DOUBLE(fullPrecision, "-1.0", -1.0);
     TEST_DOUBLE(fullPrecision, "1.5", 1.5);
