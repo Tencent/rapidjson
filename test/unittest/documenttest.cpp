@@ -124,6 +124,58 @@ TEST(Document, Parse) {
     ParseTest<CrtAllocator, CrtAllocator>();
 }
 
+TEST(Document, ParseLengthStringBounds) {
+    for (size_t length = 0; length <= 33; ++length) {
+        const size_t size = length + 2;
+        char* json = new char[size]; // No padding or terminating NUL.
+        memset(json, 'a', size);
+        json[0] = json[size - 1] = '"';
+        Document complete, truncated;
+        complete.Parse(json, size);
+        json[size - 1] = 'a';
+        truncated.Parse(json, size);
+        delete[] json;
+
+        ASSERT_TRUE(complete.IsString());
+        ASSERT_EQ(length, complete.GetStringLength());
+        EXPECT_EQ(std::string(length, 'a'), complete.GetString());
+        EXPECT_EQ(kParseErrorStringMissQuotationMark, truncated.GetParseError());
+        EXPECT_EQ(size, truncated.GetErrorOffset());
+    }
+}
+
+TEST(Document, ParseLengthStringEscapes) {
+    // Both the backslash and the raw control byte fall inside the first vector.
+    char json[] = "\"12345678\\nabcdefghijk\"";
+    Document doc;
+    doc.Parse(json, sizeof(json) - 1);
+    ASSERT_TRUE(doc.IsString());
+    EXPECT_STREQ("12345678\nabcdefghijk", doc.GetString());
+
+    json[9] = '\n';
+    doc.Parse(json, sizeof(json) - 1);
+    EXPECT_EQ(kParseErrorStringInvalidEncoding, doc.GetParseError());
+    EXPECT_EQ(9u, doc.GetErrorOffset());
+}
+
+TEST(Document, ParseLengthStringEncoding) {
+    const char json[] = "\"abcdefghijklmnop\xFF\"";
+    GenericDocument<ASCII<> > ascii;
+    ascii.Parse<kParseNoFlags, UTF8<> >(json, sizeof(json) - 1);
+    EXPECT_EQ(kParseErrorStringInvalidEncoding, ascii.GetParseError());
+    EXPECT_EQ(17u, ascii.GetErrorOffset());
+
+    Document doc;
+    doc.Parse<kParseNoFlags>(json, sizeof(json) - 1);
+    ASSERT_FALSE(doc.HasParseError());
+    ASSERT_TRUE(doc.IsString());
+    ASSERT_EQ(17u, doc.GetStringLength());
+    EXPECT_EQ(0, memcmp(json + 1, doc.GetString(), 17));
+    doc.Parse<kParseValidateEncodingFlag>(json, sizeof(json) - 1);
+    EXPECT_EQ(kParseErrorStringInvalidEncoding, doc.GetParseError());
+    EXPECT_EQ(17u, doc.GetErrorOffset());
+}
+
 TEST(Document, UnchangedOnParseError) {
     Document doc;
     doc.SetArray().PushBack(0, doc.GetAllocator());
