@@ -449,3 +449,23 @@ TEST(EncodingsTest, ASCII) {
         }
     }
 }
+
+// A truncated multi-byte UTF-8 sequence at end-of-input must be rejected by
+// UTF8::Decode without reading past the input terminator. Regression test for a
+// heap out-of-bounds read on the cross-encoding transcoding path (UTF8::Decode),
+// the sibling of the UTF8::Validate fix in commit 24b5e7a8. The input is placed
+// in an exact-size heap buffer so any over-read is caught by AddressSanitizer.
+TEST(EncodingsTest, UTF8DecodeTruncatedLeadByte) {
+    // Representative 2-, 3- and 4-byte lead bytes with no continuation bytes.
+    static const unsigned char leadBytes[] = { 0xC2u, 0xE0u, 0xF0u };
+    for (size_t i = 0; i < sizeof(leadBytes) / sizeof(leadBytes[0]); i++) {
+        char* buffer = static_cast<char*>(malloc(2));  // lead byte + '\0'
+        buffer[0] = static_cast<char>(leadBytes[i]);
+        buffer[1] = '\0';
+        GenericStringStream<UTF8<> > is(buffer);
+        unsigned codepoint = 0;
+        bool result = UTF8<>::Decode(is, &codepoint);
+        EXPECT_FALSE(result);  // truncated sequence is invalid; must not over-read
+        free(buffer);
+    }
+}
