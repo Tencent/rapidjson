@@ -361,7 +361,7 @@ public:
     bool Key(const Ch* str, SizeType len, bool copy) { return String(str, len, copy); }
     bool EndObject(SizeType memberCount) { 
         uint64_t h = Hash(0, kObjectType);
-        uint64_t* kv = stack_.template Pop<uint64_t>(memberCount * 2);
+        uint64_t* kv = stack_.template Pop<uint64_t>(static_cast<size_t>(memberCount) * 2);
         for (SizeType i = 0; i < memberCount; i++)
             // Issue #2205
             // Hasing the key to avoid key=value cases with bug-prone zero-value hash
@@ -3054,7 +3054,7 @@ private:
     }
 
     void AppendToken(const Ch* str, SizeType len) {
-        documentStack_.template Reserve<Ch>(1 + len * 2); // worst case all characters are escaped as two characters
+        documentStack_.template Reserve<Ch>(1 + static_cast<size_t>(len) * 2); // worst case all characters are escaped as two characters
         *documentStack_.template PushUnsafe<Ch>() = '/';
         for (SizeType i = 0; i < len; i++) {
             if (str[i] == '~') {
