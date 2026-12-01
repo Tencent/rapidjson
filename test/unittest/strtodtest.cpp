@@ -127,6 +127,41 @@ TEST(Strtod, CheckApproximationCase) {
     EXPECT_EQ(-1, delta.Compare(hS));
 }
 
+TEST(Strtod, CachedPowerIndexOutOfRange) {
+    int actualExp = 0;
+
+    // Issue #2405: out-of-range exponents used to wrap around when cast to
+    // unsigned and indexed far outside the cached-power tables.
+    DiyFp p = GetCachedPower10(-480, &actualExp);
+    EXPECT_EQ(-348, actualExp);
+    EXPECT_EQ(GetCachedPowerByIndex(0).f, p.f);
+    EXPECT_EQ(GetCachedPowerByIndex(0).e, p.e);
+
+    p = GetCachedPower10((std::numeric_limits<int>::min)(), &actualExp);
+    EXPECT_EQ(-348, actualExp);
+
+    p = GetCachedPower10((std::numeric_limits<int>::max)(), &actualExp);
+    EXPECT_EQ(340, actualExp);
+    EXPECT_EQ(GetCachedPowerByIndex(86).f, p.f);
+    EXPECT_EQ(GetCachedPowerByIndex(86).e, p.e);
+
+    p = GetCachedPowerByIndex(536870895);
+    EXPECT_EQ(GetCachedPowerByIndex(86).f, p.f);
+    EXPECT_EQ(GetCachedPowerByIndex(86).e, p.e);
+}
+
+TEST(Strtod, DiyFpExponentOutOfRange) {
+    const char digits[] = "1";
+    double result = -1.0;
+
+    EXPECT_TRUE(StrtodDiyFp(digits, 1, -480, &result));
+    EXPECT_DOUBLE_EQ(0.0, result);
+
+    result = -1.0;
+    EXPECT_TRUE(StrtodDiyFp(digits, 1, 400, &result));
+    EXPECT_GT(result, (std::numeric_limits<double>::max)());
+}
+
 #ifdef __clang__
 RAPIDJSON_DIAG_POP
 #endif
