@@ -221,7 +221,11 @@ inline DiyFp GetCachedPowerByIndex(size_t index) {
         641,   667,   694,   720,   747,   774,   800,   827,   853,   880,
         907,   933,   960,   986,  1013,  1039,  1066
     };
-    RAPIDJSON_ASSERT(index < 87);
+    // The table contains 87 cached powers (10^-348 ... 10^340). Never index
+    // outside of it, even if a caller passes an invalid index: doing so would
+    // turn a malformed number into an out-of-bounds read (issue #2405).
+    if (index >= 87)
+        index = 86;
     return DiyFp(kCachedPowers_F[index], kCachedPowers_E[index]);
 }
 
@@ -240,7 +244,14 @@ inline DiyFp GetCachedPower(int e, int* K) {
 }
 
 inline DiyFp GetCachedPower10(int exp, int *outExp) {
-    RAPIDJSON_ASSERT(exp >= -348);
+    // Only exponents in [-348, 347] have a cached power of ten. Casting
+    // exp + 348 to unsigned made smaller exponents wrap around to a huge
+    // index, causing an out-of-bounds read in GetCachedPowerByIndex()
+    // (issue #2405). Clamp invalid exponents instead.
+    if (exp < -348)
+        exp = -348;
+    else if (exp > 347)
+        exp = 347;
     unsigned index = static_cast<unsigned>(exp + 348) / 8u;
     *outExp = -348 + static_cast<int>(index) * 8;
     return GetCachedPowerByIndex(index);

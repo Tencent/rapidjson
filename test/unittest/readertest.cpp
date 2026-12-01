@@ -593,6 +593,29 @@ TEST(Reader, ParseNumber_FullPrecisionDouble) {
     TestParseDouble<true>();
 }
 
+TEST(Reader, ParseNumber_FullPrecisionLongFraction) {
+    // Issue #2405: a long run of fractional digits, in particular trailing
+    // zeros, must not produce an invalid cached-power index.
+    for (size_t zeros = 0; zeros <= 1000; zeros += 25) {
+        const std::string str = "1.1" + std::string(zeros, '0');
+        StringStream s(str.c_str());
+        ParseDoubleHandler h;
+        Reader reader;
+        ASSERT_EQ(kParseErrorNone, reader.Parse<kParseFullPrecisionFlag>(s, h).Code());
+        EXPECT_EQ(1u, h.step_);
+        EXPECT_DOUBLE_EQ(1.1, h.actual_);
+    }
+
+    // Pattern that triggered the out-of-bounds read in RapidJSON 1.1.0.
+    const std::string str = "0." + std::string(355, '0') +
+        "8331192896330212603643642" + std::string(128, '0');
+    StringStream s(str.c_str());
+    ParseDoubleHandler h;
+    Reader reader;
+    ASSERT_EQ(kParseErrorNone, reader.Parse<kParseFullPrecisionFlag>(s, h).Code());
+    EXPECT_DOUBLE_EQ(0.0, h.actual_);
+}
+
 TEST(Reader, ParseNumber_NormalPrecisionError) {
     static unsigned count = 1000000;
     Random r;

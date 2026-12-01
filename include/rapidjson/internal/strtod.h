@@ -153,6 +153,20 @@ inline bool StrtodDiyFp(const Ch* decimals, int dLen, int dExp, double* result) 
 
     dExp += remaining;
 
+    // Cached powers of ten are only available for decimal exponents -348..347.
+    // With at most 20 significand digits, anything below -348 is smaller than
+    // the smallest subnormal double and anything above 347 overflows a double.
+    // Handle these cases here so that an invalid exponent never reaches
+    // GetCachedPower10() and indexes outside its tables (issue #2405).
+    if (dExp < -348) {
+        *result = 0.0;
+        return true;
+    }
+    if (dExp > 347) {
+        *result = std::numeric_limits<double>::infinity();
+        return true;
+    }
+
     int actualExp;
     DiyFp cachedPower = GetCachedPower10(dExp, &actualExp);
     if (actualExp != dExp) {
@@ -237,6 +251,9 @@ inline double StrtodFullPrecision(double d, int p, const Ch* decimals, size_t le
     RAPIDJSON_ASSERT(length <= INT_MAX);
     int dLen = static_cast<int>(length);
 
+    // length - decimalPosition must not wrap around (issue #2405).
+    if (decimalPosition > length)
+        decimalPosition = length;
     RAPIDJSON_ASSERT(length >= decimalPosition);
     RAPIDJSON_ASSERT(length - decimalPosition <= INT_MAX);
     int dExpAdjust = static_cast<int>(length - decimalPosition);
