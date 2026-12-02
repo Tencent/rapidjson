@@ -23,6 +23,8 @@
 #  define RAPIDJSON_SSE2
 #elif defined(__ARM_NEON)
 #  define RAPIDJSON_NEON
+#elif defined(__riscv_v_intrinsic)
+#  define RAPIDJSON_RVV
 #endif
 
 #define RAPIDJSON_NAMESPACE rapidjson_simd
@@ -45,6 +47,8 @@ using namespace rapidjson_simd;
 #define SIMD_SUFFIX(name) name##_SSE42
 #elif defined(RAPIDJSON_NEON)
 #define SIMD_SUFFIX(name) name##_NEON
+#elif defined(RAPIDJSON_RVV)
+#define SIMD_SUFFIX(name) name##_RVV
 #else
 #define SIMD_SUFFIX(name) name
 #endif
@@ -107,13 +111,29 @@ struct ScanCopyUnescapedStringHandler : BaseReaderHandler<UTF8<>, ScanCopyUnesca
     char buffer[1024 + 5 + 32];
 };
 
+template <typename StreamType>
+struct ScanCopyStream {
+    enum { kOffsets = 32 };
+    StreamType s_;
+    ScanCopyStream(char* json, size_t) : s_(json) {}
+};
+
+// vl is capped to the remaining byte count (no align head), so no offset dimension.
+template <>
+struct ScanCopyStream<EncodedInputStream<UTF8<>, MemoryStream> > {
+    enum { kOffsets = 1 };
+    MemoryStream ms_;
+    EncodedInputStream<UTF8<>, MemoryStream> s_;
+    ScanCopyStream(char* json, size_t length) : ms_(json, length), s_(ms_) {}
+};
+
 template <unsigned parseFlags, typename StreamType>
 void TestScanCopyUnescapedString() {
     char buffer[SIMD_SIZE_ALIGN(1024u + 5 + 32)];
     char backup[SIMD_SIZE_ALIGN(1024u + 5 + 32)];
 
     // Test "ABCDABCD...\\"
-    for (size_t offset = 0; offset < 32; offset++) {
+    for (size_t offset = 0; offset < ScanCopyStream<StreamType>::kOffsets; offset++) {
         for (size_t step = 0; step < 1024; step++) {
             char* json = buffer + offset;
             char *p = json;
@@ -126,7 +146,8 @@ void TestScanCopyUnescapedString() {
             *p++ = '\0';
             strcpy(backup, json); // insitu parsing will overwrite buffer, so need to backup first
 
-            StreamType s(json);
+            ScanCopyStream<StreamType> stream(json, static_cast<size_t>(p - json));
+            StreamType& s = stream.s_;
             Reader reader;
             ScanCopyUnescapedStringHandler h;
             reader.Parse<parseFlags>(s, h);
@@ -137,7 +158,7 @@ void TestScanCopyUnescapedString() {
     }
 
     // Test "\\ABCDABCD..."
-    for (size_t offset = 0; offset < 32; offset++) {
+    for (size_t offset = 0; offset < ScanCopyStream<StreamType>::kOffsets; offset++) {
         for (size_t step = 0; step < 1024; step++) {
             char* json = buffer + offset;
             char *p = json;
@@ -150,7 +171,8 @@ void TestScanCopyUnescapedString() {
             *p++ = '\0';
             strcpy(backup, json); // insitu parsing will overwrite buffer, so need to backup first
 
-            StreamType s(json);
+            ScanCopyStream<StreamType> stream(json, static_cast<size_t>(p - json));
+            StreamType& s = stream.s_;
             Reader reader;
             ScanCopyUnescapedStringHandler h;
             reader.Parse<parseFlags>(s, h);
@@ -164,6 +186,7 @@ void TestScanCopyUnescapedString() {
 TEST(SIMD, SIMD_SUFFIX(ScanCopyUnescapedString)) {
     TestScanCopyUnescapedString<kParseDefaultFlags, StringStream>();
     TestScanCopyUnescapedString<kParseInsituFlag, InsituStringStream>();
+    TestScanCopyUnescapedString<kParseDefaultFlags, EncodedInputStream<UTF8<>, MemoryStream> >();
 }
 
 TEST(SIMD, SIMD_SUFFIX(ScanWriteUnescapedString)) {
