@@ -102,6 +102,35 @@ TEST(IStreamWrapper, wstringstream) {
     TestStringStream<wstringstream>();
 }
 
+template <typename StringStreamType>
+static void TestBufferRefill() {
+    typedef typename StringStreamType::char_type Ch;
+
+    // Sizes around the 4096-character default buffer boundary, and beyond it twice over.
+    const size_t sizes[] = { 4095, 4096, 4097, 8192 + 3 };
+    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+        const size_t n = sizes[i];
+        StringStreamType iss;
+        for (size_t j = 0; j < n; j++)
+            iss.put(static_cast<Ch>('a' + (j % 26)));
+
+        BasicIStreamWrapper<StringStreamType> is(iss);
+        for (size_t j = 0; j < n; j++) {
+            EXPECT_EQ(j, is.Tell());
+            EXPECT_EQ(static_cast<Ch>('a' + (j % 26)), is.Peek());
+            EXPECT_EQ(static_cast<Ch>('a' + (j % 26)), is.Take());
+        }
+        EXPECT_EQ(n, is.Tell());
+        EXPECT_EQ(0, is.Peek());
+        EXPECT_EQ(0, is.Take());
+    }
+}
+
+TEST(IStreamWrapper, BufferRefill) {
+    TestBufferRefill<stringstream>();
+    TestBufferRefill<wstringstream>();
+}
+
 template <typename FileStreamType>
 static bool Open(FileStreamType& fs, const char* filename) {
     const char *paths[] = {

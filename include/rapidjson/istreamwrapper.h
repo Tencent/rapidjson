@@ -54,9 +54,12 @@ public:
     /*!
         \param stream stream opened for read.
     */
-    BasicIStreamWrapper(StreamType &stream) : stream_(stream), buffer_(peekBuffer_), bufferSize_(4), bufferLast_(0), current_(buffer_), readCount_(0), count_(0), eof_(false) { 
-        Read();
-    }
+    BasicIStreamWrapper(StreamType &stream) :
+        stream_(stream), buffer_(peekBuffer_),
+        bufferSize_(4096), bufferLast_(0), current_(buffer_),
+        readCount_(0), count_(0), eof_(false) {
+            Read();
+        }
 
     //! Constructor.
     /*!
@@ -64,10 +67,13 @@ public:
         \param buffer user-supplied buffer.
         \param bufferSize size of buffer in bytes. Must >=4 bytes.
     */
-    BasicIStreamWrapper(StreamType &stream, char* buffer, size_t bufferSize) : stream_(stream), buffer_(buffer), bufferSize_(bufferSize), bufferLast_(0), current_(buffer_), readCount_(0), count_(0), eof_(false) { 
-        RAPIDJSON_ASSERT(bufferSize >= 4);
-        Read();
-    }
+    BasicIStreamWrapper(StreamType &stream, char* buffer, size_t bufferSize) :
+        stream_(stream), buffer_(buffer),
+        bufferSize_(bufferSize), bufferLast_(0), current_(buffer_),
+        readCount_(0), count_(0), eof_(false) {
+            RAPIDJSON_ASSERT(bufferSize >= 4);
+            Read();
+        }
 
     Ch Peek() const { return *current_; }
     Ch Take() { Ch c = *current_; Read(); return c; }
@@ -107,13 +113,14 @@ private:
     }
 
     StreamType &stream_;
-    Ch peekBuffer_[4], *buffer_;
+    Ch *buffer_;
     size_t bufferSize_;
     Ch *bufferLast_;
     Ch *current_;
     size_t readCount_;
     size_t count_;  //!< Number of characters read
     bool eof_;
+    Ch peekBuffer_[4096];
 };
 
 typedef BasicIStreamWrapper<std::istream> IStreamWrapper;
