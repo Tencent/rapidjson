@@ -2476,6 +2476,10 @@ private:
         const Ch* const str2 = rhs.GetString();
         if(str1 == str2) { return true; } // fast path for constant string
 
+        // reject most mismatches before memcmp
+        if (len1 >= 2 && (str1[0] != str2[0] || str1[1] != str2[1]))
+            return false;
+
         return (std::memcmp(str1, str2, sizeof(Ch) * len1) == 0);
     }
 

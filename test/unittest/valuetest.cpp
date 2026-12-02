@@ -285,6 +285,38 @@ TEST(Value, CopyFrom) {
     TestCopyFrom<GenericValue<UTF8<>, CrtAllocator> >();
 }
 
+TEST(Value, StringEqualEarlyReject)
+{
+    // Same length, differing at byte 0, byte 1 and beyond: all must be rejected.
+    const char *pairs[][2] = {
+        {"aXc", "abc"}, // differ at byte 0
+        {"abc", "aXc"}, // differ at byte 1
+        {"abc", "abX"}, // differ at last byte (beyond the 2-byte prefix)
+        {"ab", "aX"},   // minimal length exercising the 2-byte prefix
+        {"a", "b"},     // len 1: prefix check skipped, memcmp path
+        {"", ""}        // len 0: equal via len check + memcmp of 0 bytes
+    };
+    Value a, b;
+    for (size_t i = 0; i < sizeof(pairs) / sizeof(pairs[0]); i++)
+    {
+        a.SetString(pairs[i][0], static_cast<SizeType>(strlen(pairs[i][0])));
+        b.SetString(pairs[i][1], static_cast<SizeType>(strlen(pairs[i][1])));
+        bool expected = (strcmp(pairs[i][0], pairs[i][1]) == 0);
+        EXPECT_EQ(expected, a == b) << pairs[i][0] << " vs " << pairs[i][1];
+        EXPECT_EQ(expected, b == a) << pairs[i][1] << " vs " << pairs[i][0];
+    }
+
+    // FindMember must not hit when names differ in the prefix.
+    Value v(kObjectType);
+    Value::AllocatorType va;
+    v.AddMember("key1", 1, va);
+    v.AddMember("key2", 2, va);
+    EXPECT_TRUE(v.FindMember("key9") == v.MemberEnd());
+    EXPECT_TRUE(v.FindMember("keY1") == v.MemberEnd());
+    EXPECT_TRUE(v.FindMember("xyz1") == v.MemberEnd());
+    EXPECT_EQ(1, v.FindMember("key1")->value.GetInt());
+}
+
 TEST(Value, Swap) {
     Value v1(1234);
     Value v2(kObjectType);
