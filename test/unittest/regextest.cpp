@@ -12,6 +12,8 @@
 // CONDITIONS OF ANY KIND, either express or implied. See the License for the 
 // specific language governing permissions and limitations under the License.
 
+#include <string>
+
 #include "unittest.h"
 #include "rapidjson/internal/regex.h"
 
@@ -634,6 +636,31 @@ TEST(Regex, Issue538) {
 TEST(Regex, Issue583) {
     Regex re("[0-9]{99999}");
     ASSERT_TRUE(re.IsValid());
+}
+
+TEST(Regex, Issue2439) {
+    // A long chain of alternatives turns into a long chain of Split states.
+    // AddState() used to walk that chain recursively, consuming one stack frame
+    // per link, so a pattern of this size overflowed the thread stack.
+    const int alternativeCount = 200000;
+    std::string pattern("(");
+    for (int i = 0; i < alternativeCount; i++) {
+        if (i)
+            pattern += '|';
+        pattern += 'a';
+    }
+    pattern += ")";
+
+    Regex re(pattern.c_str());
+    ASSERT_TRUE(re.IsValid());
+    RegexSearch rs(re);
+    EXPECT_TRUE(rs.Match("a"));
+    EXPECT_FALSE(rs.Match("b"));
+
+    // The split states are visited once per input position; without that the
+    // search degrades to walking the whole chain for every candidate state.
+    EXPECT_TRUE(rs.Search("a"));
+    EXPECT_FALSE(rs.Search("b"));
 }
 
 #undef EURO

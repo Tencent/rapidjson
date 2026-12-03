@@ -610,7 +610,7 @@ public:
 
     GenericRegexSearch(const RegexType& regex, Allocator* allocator = 0) : 
         regex_(regex), allocator_(allocator), ownAllocator_(0),
-        state0_(allocator, 0), state1_(allocator, 0), stateSet_()
+        state0_(allocator, 0), state1_(allocator, 0), splitStack_(allocator, 0), stateSet_()
     {
         RAPIDJSON_ASSERT(regex_.IsValid());
         if (!allocator_)
@@ -618,6 +618,7 @@ public:
         stateSet_ = static_cast<uint32_t*>(allocator_->Malloc(GetStateSetSize()));
         state0_.template Reserve<SizeType>(regex_.stateCount_);
         state1_.template Reserve<SizeType>(regex_.stateCount_);
+        splitStack_.template Reserve<SizeType>(regex_.stateCount_);
     }
 
     ~GenericRegexSearch() {
@@ -674,9 +675,12 @@ private:
                     if (!anchorEnd && matched)
                         return true;
                 }
-                if (!anchorBegin)
-                    AddState(*next, regex_.root_);
             }
+            // The states reachable from the root do not depend on the candidate
+            // state, and re-walking the whole root chain once per candidate made
+            // the search quadratic on long split chains.
+            if (!anchorBegin)
+                AddState(*next, regex_.root_);
             internal::Swap(current, next);
         }
 
@@ -691,16 +695,34 @@ private:
     bool AddState(Stack<Allocator>& l, SizeType index) {
         RAPIDJSON_ASSERT(index != kRegexInvalidState);
 
-        const State& s = regex_.GetState(index);
-        if (s.out1 != kRegexInvalidState) { // Split
-            bool matched = AddState(l, s.out);
-            return AddState(l, s.out1) || matched;
+        // The split chain is walked with an explicit stack instead of recursion.
+        // A pattern such as `(a|a|...|a)` turns into a long chain of Split states,
+        // and the recursive form consumed one stack frame per link, overflowing
+        // the thread stack on large patterns. The visit order, the states added
+        // to l and the returned value are the same as in the recursive walk.
+        bool matched = false;
+        splitStack_.Clear();
+        *splitStack_.template PushUnsafe<SizeType>() = index;
+
+        while (!splitStack_.Empty()) {
+            const SizeType i = *splitStack_.template Pop<SizeType>(1);
+            const State& s = regex_.GetState(i);
+            if (s.out1 != kRegexInvalidState) { // Split
+                // LIFO: push out1 first so that s.out is expanded first.
+                *splitStack_.template PushUnsafe<SizeType>() = s.out1;
+                *splitStack_.template PushUnsafe<SizeType>() = s.out;
+            }
+            else {
+                if (!(stateSet_[i >> 5] & (1u << (i & 31)))) {
+                    stateSet_[i >> 5] |= (1u << (i & 31));
+                    *l.template PushUnsafe<SizeType>() = i;
+                }
+                if (s.out == kRegexInvalidState)
+                    matched = true;
+            }
         }
-        else if (!(stateSet_[index >> 5] & (1u << (index & 31)))) {
-            stateSet_[index >> 5] |= (1u << (index & 31));
-            *l.template PushUnsafe<SizeType>() = index;
-        }
-        return s.out == kRegexInvalidState; // by using PushUnsafe() above, we can ensure s is not validated due to reallocation.
+
+        return matched;
     }
 
     bool MatchRange(SizeType rangeIndex, unsigned codepoint) const {
@@ -719,6 +741,7 @@ private:
     Allocator* ownAllocator_;
     Stack<Allocator> state0_;
     Stack<Allocator> state1_;
+    Stack<Allocator> splitStack_;
     uint32_t* stateSet_;
 };
 
