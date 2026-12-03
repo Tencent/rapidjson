@@ -2867,7 +2867,12 @@ private:
     GenericDocument& operator=(const GenericDocument&);
 
     void ClearStack() {
-        if (Allocator::kNeedFree)
+        // With RAPIDJSON_USE_MEMBERSMAP, the value destructors must run even if
+        // the allocator does not need Free(): the members maps hold a copy of a
+        // refcounted allocator (e.g. MemoryPoolAllocator), so skipping
+        // ~ValueType() leaves that reference alive and leaks the whole pool.
+        if (Allocator::kNeedFree || (RAPIDJSON_USE_MEMBERSMAP+0 &&
+                                     internal::IsRefCounted<Allocator>::Value))
             while (stack_.GetSize() > 0)    // Here assumes all elements in stack array are GenericValue (Member is actually 2 GenericValue objects)
                 (stack_.template Pop<ValueType>(1))->~ValueType();
         else

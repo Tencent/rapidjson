@@ -15,6 +15,7 @@
 #include "unittest.h"
 
 #include "rapidjson/allocators.h"
+#include "rapidjson/document.h"
 
 #include <map>
 #include <string>
@@ -270,6 +271,44 @@ TEST(Allocator, Alignment) {
         EXPECT_EQ(8u, RAPIDJSON_ALIGN(i));
         EXPECT_EQ(0xFFFFFFF8u, RAPIDJSON_ALIGN(0xFFFFFFF0u + i));
     }
+}
+
+// With RAPIDJSON_USE_MEMBERSMAP each members map holds a copy of the
+// (refcounted) allocator. When a parse error aborts the parse, the partially
+// built document lives on GenericDocument's internal stack, so ClearStack()
+// must run the value destructors even for a pool allocator, which does not
+// need Free(). Otherwise the pool never releases its chunks (issue #2409).
+class AllocationCountingAllocator : public CrtAllocator {
+public:
+    static const bool kNeedFree = true;
+    static size_t allocated;
+    static size_t freed;
+
+    void* Malloc(size_t size) { ++allocated; return CrtAllocator::Malloc(size); }
+    void* Realloc(void* originalPtr, size_t originalSize, size_t newSize) {
+        return CrtAllocator::Realloc(originalPtr, originalSize, newSize);
+    }
+    static void Free(void* ptr) { ++freed; CrtAllocator::Free(ptr); }
+};
+
+size_t AllocationCountingAllocator::allocated = 0;
+size_t AllocationCountingAllocator::freed = 0;
+
+TEST(Allocator, Issue2409) {
+    typedef MemoryPoolAllocator<AllocationCountingAllocator> PoolAllocator;
+    typedef GenericDocument<UTF8<>, PoolAllocator, CrtAllocator> DocumentType;
+
+    // The error is hit while the second object is still incomplete, so the first
+    // one, which already owns a members map, is only reachable from the stack.
+    char json[] = "[{\"a\":\"\"},{\"b\"";
+
+    AllocationCountingAllocator::allocated = 0;
+    AllocationCountingAllocator::freed = 0;
+    {
+        DocumentType document;
+        EXPECT_TRUE(document.ParseInsitu(json).HasParseError());
+    }
+    EXPECT_EQ(AllocationCountingAllocator::allocated, AllocationCountingAllocator::freed);
 }
 
 TEST(Allocator, Issue399) {
