@@ -1402,7 +1402,197 @@ private:
 
         is.src_ = is.dst_ = p;
     }
-#endif // RAPIDJSON_NEON
+#elif defined(RAPIDJSON_RVV)
+    // StringStream -> StackStream<char>
+    static RAPIDJSON_FORCEINLINE void
+    ScanCopyUnescapedString(StringStream &is, StackStream<char> &os)
+    {
+        const char *p = is.src_;
+        const size_t vl = __riscv_vsetvlmax_e8m1();
+
+        // Scan one by one until alignment
+        const size_t alignMask = ~(vl - 1);
+        const char *nextAligned = reinterpret_cast<const char *>(
+            (reinterpret_cast<size_t>(p) + vl - 1) & alignMask);
+        while (p != nextAligned)
+            if (RAPIDJSON_UNLIKELY(*p == '"') ||
+                RAPIDJSON_UNLIKELY(*p == '\\') ||
+                RAPIDJSON_UNLIKELY(static_cast<unsigned>(*p) < 0x20))
+            {
+                is.src_ = p;
+                return;
+            }
+            else
+                os.Put(*p++);
+
+        // The rest of string using SIMD
+        for (;; p += vl)
+        {
+            const vuint8m1_t s = __riscv_vle8_v_u8m1(reinterpret_cast<const uint8_t *>(p), vl);
+            vbool8_t x = __riscv_vmseq_vx_u8m1_b8(s, static_cast<uint8_t>('"'), vl);
+            x = __riscv_vmor_mm_b8(x,
+                                __riscv_vmseq_vx_u8m1_b8(s, static_cast<uint8_t>('\\'), vl), vl);
+            x = __riscv_vmor_mm_b8(x,
+                                __riscv_vmsltu_vx_u8m1_b8(s, static_cast<uint8_t>(0x20), vl), vl);
+
+            const long length = __riscv_vfirst_m_b8(x, vl);
+            if (RAPIDJSON_UNLIKELY(length >= 0))
+            {
+                // some of characters is escaped
+                if (length != 0)
+                {
+                    char *q = reinterpret_cast<char *>(os.Push(static_cast<SizeType>(length)));
+                    for (long i = 0; i < length; i++)
+                        q[i] = p[i];
+
+                    p += length;
+                }
+                break;
+            }
+            __riscv_vse8_v_u8m1(reinterpret_cast<uint8_t *>(os.Push(static_cast<SizeType>(vl))),
+                                s, vl);
+        }
+
+        is.src_ = p;
+    }
+
+    // InsituStringStream -> InsituStringStream
+    static RAPIDJSON_FORCEINLINE void
+    ScanCopyUnescapedString(InsituStringStream &is, InsituStringStream &os)
+    {
+        RAPIDJSON_ASSERT(&is == &os);
+        (void)os;
+
+        if (is.src_ == is.dst_)
+        {
+            SkipUnescapedString(is);
+            return;
+        }
+
+        char *p = is.src_;
+        char *q = is.dst_;
+        const size_t vl = __riscv_vsetvlmax_e8m1();
+
+        // Scan one by one until alignment
+        const size_t alignMask = ~(vl - 1);
+        const char *nextAligned = reinterpret_cast<const char *>(
+            (reinterpret_cast<size_t>(p) + vl - 1) & alignMask);
+        while (p != nextAligned)
+            if (RAPIDJSON_UNLIKELY(*p == '"') ||
+                RAPIDJSON_UNLIKELY(*p == '\\') ||
+                RAPIDJSON_UNLIKELY(static_cast<unsigned>(*p) < 0x20))
+            {
+                is.src_ = p;
+                is.dst_ = q;
+                return;
+            }
+            else
+                *q++ = *p++;
+
+        // The rest of string using SIMD
+        for (;; p += vl, q += vl)
+        {
+            const vuint8m1_t s = __riscv_vle8_v_u8m1(reinterpret_cast<uint8_t *>(p), vl);
+            vbool8_t x = __riscv_vmseq_vx_u8m1_b8(s, static_cast<uint8_t>('"'), vl);
+            x = __riscv_vmor_mm_b8(x,
+                                __riscv_vmseq_vx_u8m1_b8(s, static_cast<uint8_t>('\\'), vl), vl);
+            x = __riscv_vmor_mm_b8(x,
+                                __riscv_vmsltu_vx_u8m1_b8(s, static_cast<uint8_t>(0x20), vl), vl);
+
+            const long length = __riscv_vfirst_m_b8(x, vl);
+            if (RAPIDJSON_UNLIKELY(length >= 0))
+            {
+                // some of characters is escaped
+                for (const char *pend = p + length; p != pend;)
+                    *q++ = *p++;
+                break;
+            }
+            __riscv_vse8_v_u8m1(reinterpret_cast<uint8_t *>(q), s, vl);
+        }
+
+        is.src_ = p;
+        is.dst_ = q;
+    }
+
+    // When read/write pointers are the same for insitu stream, just skip unescaped characters
+    static RAPIDJSON_FORCEINLINE void SkipUnescapedString(InsituStringStream &is)
+    {
+        RAPIDJSON_ASSERT(is.src_ == is.dst_);
+        char *p = is.src_;
+        const size_t vl = __riscv_vsetvlmax_e8m1();
+
+        // Scan one by one until alignment
+        const size_t alignMask = ~(vl - 1);
+        const char *nextAligned = reinterpret_cast<const char *>(
+            (reinterpret_cast<size_t>(p) + vl - 1) & alignMask);
+        for (; p != nextAligned; p++)
+            if (RAPIDJSON_UNLIKELY(*p == '"') ||
+                RAPIDJSON_UNLIKELY(*p == '\\') ||
+                RAPIDJSON_UNLIKELY(static_cast<unsigned>(*p) < 0x20))
+            {
+                is.src_ = is.dst_ = p;
+                return;
+            }
+
+        // The rest of string using SIMD
+        for (;; p += vl)
+        {
+            const vuint8m1_t s = __riscv_vle8_v_u8m1(reinterpret_cast<uint8_t *>(p), vl);
+            vbool8_t x = __riscv_vmseq_vx_u8m1_b8(s, static_cast<uint8_t>('"'), vl);
+            x = __riscv_vmor_mm_b8(x,
+                                __riscv_vmseq_vx_u8m1_b8(s, static_cast<uint8_t>('\\'), vl), vl);
+            x = __riscv_vmor_mm_b8(x,
+                                __riscv_vmsltu_vx_u8m1_b8(s, static_cast<uint8_t>(0x20), vl), vl);
+
+            const long length = __riscv_vfirst_m_b8(x, vl);
+            if (RAPIDJSON_UNLIKELY(length >= 0))
+            {
+                // some of characters is escaped
+                p += length;
+                break;
+            }
+        }
+
+        is.src_ = is.dst_ = p;
+    }
+    // EncodedInputStream<UTF8<>, MemoryStream> -> StackStream<char>
+    static RAPIDJSON_FORCEINLINE void
+    ScanCopyUnescapedString(EncodedInputStream<UTF8<>, MemoryStream> &is, StackStream<char> &os)
+    {
+        const char *p = is.is_.src_;
+        const char *end = is.is_.end_;
+
+        while (p < end)
+        {
+            const size_t vl = __riscv_vsetvl_e8m1(static_cast<size_t>(end - p));
+            const vuint8m1_t s = __riscv_vle8_v_u8m1(reinterpret_cast<const uint8_t *>(p), vl);
+            vbool8_t x = __riscv_vmseq_vx_u8m1_b8(s, static_cast<uint8_t>('"'), vl);
+            x = __riscv_vmor_mm_b8(x,
+                                __riscv_vmseq_vx_u8m1_b8(s, static_cast<uint8_t>('\\'), vl), vl);
+            x = __riscv_vmor_mm_b8(x,
+                                __riscv_vmsltu_vx_u8m1_b8(s, static_cast<uint8_t>(0x20), vl), vl);
+
+            const long length = __riscv_vfirst_m_b8(x, vl);
+            if (RAPIDJSON_UNLIKELY(length >= 0))
+            {
+                // some of characters is escaped
+                if (length != 0)
+                {
+                    char *q = reinterpret_cast<char *>(os.Push(static_cast<SizeType>(length)));
+                    for (long i = 0; i < length; i++)
+                        q[i] = p[i];
+                    p += length;
+                }
+                break;
+            }
+            __riscv_vse8_v_u8m1(reinterpret_cast<uint8_t *>(os.Push(static_cast<SizeType>(vl))),
+                                s, vl);
+            p += vl;
+        }
+
+        is.is_.src_ = p;
+    }
+#endif // RAPIDJSON_RVV
 
     template<typename InputStream, typename StackCharacter, bool backup, bool pushOnTake>
     class NumberStream;
