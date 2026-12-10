@@ -1979,20 +1979,20 @@ public:
 
     //! Default error method
     void SchemaError(const SchemaErrorCode code, const PointerType& location) {
-      currentError_ = GValue(kObjectType);
+      currentError_.SetObject();
       AddCurrentError(code, location);
     }
 
     //! Method for error with single string value insert
     void SchemaErrorValue(const SchemaErrorCode code, const PointerType& location, const Ch* value, SizeType length) {
-      currentError_ = GValue(kObjectType);
+      currentError_.SetObject();
       currentError_.AddMember(GetValueString(), GValue(value, length, *allocator_).Move(), *allocator_);
       AddCurrentError(code, location);
     }
 
     //! Method for error with invalid pointer
     void SchemaErrorPointer(const SchemaErrorCode code, const PointerType& location, const Ch* value, SizeType length, const PointerType& pointer) {
-      currentError_ = GValue(kObjectType);
+      currentError_.SetObject();
       currentError_.AddMember(GetValueString(), GValue(value, length, *allocator_).Move(), *allocator_);
       currentError_.AddMember(GetOffsetString(), static_cast<SizeType>(pointer.GetParseErrorOffset() / sizeof(Ch)), *allocator_);
       AddCurrentError(code, location);
