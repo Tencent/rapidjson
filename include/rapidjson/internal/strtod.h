@@ -241,8 +241,8 @@ inline double StrtodFullPrecision(double d, int p, const Ch* decimals, size_t le
     RAPIDJSON_ASSERT(length - decimalPosition <= INT_MAX);
     int dExpAdjust = static_cast<int>(length - decimalPosition);
 
-    RAPIDJSON_ASSERT(exp >= INT_MIN + dExpAdjust);
-    int dExp = exp - dExpAdjust;
+    // exp - dExpAdjust may overflow int for extreme exponents (issue #2408).
+    int64_t dExp = static_cast<int64_t>(exp) - dExpAdjust;
 
     // Make sure length+dExp does not overflow
     RAPIDJSON_ASSERT(dExp <= INT_MAX - dLen);
@@ -280,11 +280,12 @@ inline double StrtodFullPrecision(double d, int p, const Ch* decimals, size_t le
     if (dLen + dExp > 309)
         return std::numeric_limits<double>::infinity();
 
-    if (StrtodDiyFp(decimals, dLen, dExp, &result))
+    // dLen + dExp is within [-323, 309], so dExp fits in int.
+    if (StrtodDiyFp(decimals, dLen, static_cast<int>(dExp), &result))
         return result;
 
     // Use approximation from StrtodDiyFp and make adjustment with BigInteger comparison
-    return StrtodBigInteger(result, decimals, dLen, dExp);
+    return StrtodBigInteger(result, decimals, dLen, static_cast<int>(dExp));
 }
 
 } // namespace internal
