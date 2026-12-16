@@ -244,6 +244,9 @@ static void TestParseDouble() {
     TEST_DOUBLE(fullPrecision, "1e-214748364", 0.0);
     TEST_DOUBLE(fullPrecision, "1e-21474836311", 0.0);
     TEST_DOUBLE(fullPrecision, "1.00000000001e-2147483638", 0.0);
+    TEST_DOUBLE(fullPrecision, "12222222228222222221e-3022222222223", 0.0);            // Issue #2408
+    TEST_DOUBLE(fullPrecision, "0.12345678901234567890e-2147483629", 0.0);            // Issue #2408
+    TEST_DOUBLE(fullPrecision, "-0.12345678901234567891e-2147483629", -0.0);          // Issue #2408
     TEST_DOUBLE(fullPrecision, "0.017976931348623157e+310", 1.7976931348623157e+308); // Max double in another form
     TEST_DOUBLE(fullPrecision, "128.74836467836484838364836483643636483648e-336", 0.0); // Issue #1251
     TEST_DOUBLE(fullPrecision, "0.184467440737095516159", 0.184467440737095516159); // decimal part is 10 * (2^64 - 1) + 9
