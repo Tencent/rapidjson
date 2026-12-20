@@ -100,6 +100,18 @@ TEST(Writer, String) {
 #endif
 }
 
+TEST(Writer, UTF32StringAndKey) {
+    const UTF32<>::Ch key[] = { 'k', 0 };
+    const UTF32<>::Ch value[] = { 'v', 0 };
+    StringBuffer buffer;
+    Writer<StringBuffer, UTF32<> > writer(buffer);
+    EXPECT_TRUE(writer.StartObject());
+    EXPECT_TRUE(writer.Key(key));
+    EXPECT_TRUE(writer.String(value));
+    EXPECT_TRUE(writer.EndObject());
+    EXPECT_STREQ("{\"k\":\"v\"}", buffer.GetString());
+}
+
 TEST(Writer, Issue_889) {
     char buf[100] = "Hello";
     

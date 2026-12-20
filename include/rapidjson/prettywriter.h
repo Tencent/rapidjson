@@ -115,7 +115,7 @@ public:
     }
 
 #if RAPIDJSON_HAS_STDSTRING
-    bool String(const std::basic_string<Ch>& str) {
+    bool String(const typename internal::WriterString<Ch>::Type& str) {
         return String(str.data(), SizeType(str.size()));
     }
 #endif
@@ -129,7 +129,7 @@ public:
     bool Key(const Ch* str, SizeType length, bool copy = false) { return String(str, length, copy); }
 
 #if RAPIDJSON_HAS_STDSTRING
-    bool Key(const std::basic_string<Ch>& str) {
+    bool Key(const typename internal::WriterString<Ch>::Type& str) {
         return Key(str.data(), SizeType(str.size()));
     }
 #endif

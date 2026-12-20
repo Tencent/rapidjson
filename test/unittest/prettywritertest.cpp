@@ -112,6 +112,18 @@ TEST(PrettyWriter, String) {
     EXPECT_STREQ("[\n    \"Hello\\n\"\n]", buffer.GetString());
 }
 
+TEST(PrettyWriter, UTF32StringAndKey) {
+    const UTF32<>::Ch key[] = { 'k', 0 };
+    const UTF32<>::Ch value[] = { 'v', 0 };
+    StringBuffer buffer;
+    PrettyWriter<StringBuffer, UTF32<> > writer(buffer);
+    EXPECT_TRUE(writer.StartObject());
+    EXPECT_TRUE(writer.Key(key));
+    EXPECT_TRUE(writer.String(value));
+    EXPECT_TRUE(writer.EndObject());
+    EXPECT_STREQ("{\n    \"k\": \"v\"\n}", buffer.GetString());
+}
+
 #if RAPIDJSON_HAS_STDSTRING
 TEST(PrettyWriter, String_STDSTRING) {
     StringBuffer buffer;

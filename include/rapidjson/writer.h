@@ -49,6 +49,19 @@ RAPIDJSON_DIAG_OFF(4127) // conditional expression is constant
 
 RAPIDJSON_NAMESPACE_BEGIN
 
+#if RAPIDJSON_HAS_STDSTRING
+namespace internal {
+// Some standard libraries have no char_traits for arbitrary character types.
+struct UnsupportedWriterString;
+template <typename Ch, typename = void> struct WriterString {
+    typedef UnsupportedWriterString Type;
+};
+template <typename Ch> struct WriterString<Ch, typename Void<typename std::char_traits<Ch>::char_type>::Type> {
+    typedef std::basic_string<Ch> Type;
+};
+} // namespace internal
+#endif
+
 ///////////////////////////////////////////////////////////////////////////////
 // WriteFlag
 
@@ -209,7 +222,7 @@ public:
     }
 
 #if RAPIDJSON_HAS_STDSTRING
-    bool String(const std::basic_string<Ch>& str) {
+    bool String(const typename internal::WriterString<Ch>::Type& str) {
         return String(str.data(), SizeType(str.size()));
     }
 #endif
@@ -223,7 +236,7 @@ public:
     bool Key(const Ch* str, SizeType length, bool copy = false) { return String(str, length, copy); }
 
 #if RAPIDJSON_HAS_STDSTRING
-    bool Key(const std::basic_string<Ch>& str)
+    bool Key(const typename internal::WriterString<Ch>::Type& str)
     {
       return Key(str.data(), SizeType(str.size()));
     }
