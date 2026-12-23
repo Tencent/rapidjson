@@ -163,6 +163,15 @@ TEST(Pointer, Parse) {
         EXPECT_EQ(1u, p.GetTokenCount());
         EXPECT_STREQ("4294967296", p.GetTokens()[0].name);
         EXPECT_EQ(kPointerInvalidIndex, p.GetTokens()[0].index);
+
+        // Invalid index (overflow whose wrapped value is greater than
+        // the value before the last digit: 3000000000 * 10 wraps to
+        // 4230196224, which a "wrapped < previous" check misses)
+        Pointer q("/30000000000");
+        EXPECT_TRUE(q.IsValid());
+        EXPECT_EQ(1u, q.GetTokenCount());
+        EXPECT_STREQ("30000000000", q.GetTokens()[0].name);
+        EXPECT_EQ(kPointerInvalidIndex, q.GetTokens()[0].index);
     }
 
     {

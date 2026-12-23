@@ -1033,12 +1033,17 @@ private:
             SizeType n = 0;
             if (isNumber) {
                 for (size_t j = 0; j < token->length; j++) {
-                    SizeType m = n * 10 + static_cast<SizeType>(token->name[j] - '0');
-                    if (m < n) {   // overflow detection
+                    SizeType digit = static_cast<SizeType>(token->name[j] - '0');
+                    // Check before multiplying: the wrapped result of an
+                    // overflowing n * 10 + digit can still be greater
+                    // than n (e.g. 30000000000 wraps to 4230196224 for
+                    // a 32-bit SizeType), so comparing it against n
+                    // does not reliably detect overflow.
+                    if (n > (kPointerInvalidIndex - digit) / 10) {
                         isNumber = false;
                         break;
                     }
-                    n = m;
+                    n = n * 10 + digit;
                 }
             }
 
