@@ -207,9 +207,17 @@ inline bool StrtodDiyFp(const Ch* decimals, int dLen, int dExp, double* result) 
 }
 
 template<typename Ch>
-inline double StrtodBigInteger(double approx, const Ch* decimals, int dLen, int dExp) {
+inline double StrtodBigInteger(double approx, const Ch* decimals, int dLen, int dExp, bool sticky) {
     RAPIDJSON_ASSERT(dLen >= 0);
-    const BigInteger dInt(decimals, static_cast<unsigned>(dLen));
+    BigInteger dInt(decimals, static_cast<unsigned>(dLen));
+    if (sticky) {
+        // The exact value is greater than the truncated decimal by less than
+        // one unit in the last kept digit. Represent that excess with a
+        // sticky digit so an exact halfway point is not mistaken for a tie.
+        dInt *= static_cast<uint32_t>(10);
+        dInt += static_cast<uint64_t>(1);
+        dExp -= 1;
+    }
     Double a(approx);
     int cmp = CheckWithinHalfULP(a.Value(), dInt, dExp);
     if (cmp < 0)
@@ -265,7 +273,14 @@ inline double StrtodFullPrecision(double d, int p, const Ch* decimals, size_t le
 
     // Trim right-most digits
     const int kMaxDecimalDigit = 767 + 1;
+    bool sticky = false;
     if (dLen > kMaxDecimalDigit) {
+        for (int i = kMaxDecimalDigit; i < dLen; i++) {
+            if (decimals[i] != '0') {
+                sticky = true;
+                break;
+            }
+        }
         dExp += dLen - kMaxDecimalDigit;
         dLen = kMaxDecimalDigit;
     }
@@ -284,7 +299,7 @@ inline double StrtodFullPrecision(double d, int p, const Ch* decimals, size_t le
         return result;
 
     // Use approximation from StrtodDiyFp and make adjustment with BigInteger comparison
-    return StrtodBigInteger(result, decimals, dLen, dExp);
+    return StrtodBigInteger(result, decimals, dLen, dExp, sticky);
 }
 
 } // namespace internal
