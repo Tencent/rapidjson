@@ -593,6 +593,26 @@ TEST(Reader, ParseNumber_FullPrecisionDouble) {
     TestParseDouble<true>();
 }
 
+TEST(Reader, ParseNumber_FullPrecisionStickyDigit) {
+    // Exact halfway point between 1.0 and the next double, followed by
+    // 750 zeros and a '1'. The value is strictly above the halfway point,
+    // so it must round up even though the nonzero digit lies beyond the
+    // 768 significant digits kept by StrtodFullPrecision (issue #2442).
+    char buffer[1024];
+    std::strcpy(buffer, "1.00000000000000011102230246251565404236316680908203125");
+    size_t length = std::strlen(buffer);
+    std::memset(buffer + length, '0', 750);
+    std::strcpy(buffer + length + 750, "1");
+
+    StringStream s(buffer);
+    ParseDoubleHandler h;
+    Reader reader;
+    ASSERT_EQ(kParseErrorNone, reader.Parse<kParseFullPrecisionFlag>(s, h).Code());
+    EXPECT_EQ(1u, h.step_);
+    EXPECT_EQ(RAPIDJSON_UINT64_C2(0x3FF00000, 0x00000001),
+              internal::Double(h.actual_).Uint64Value());
+}
+
 TEST(Reader, ParseNumber_NormalPrecisionError) {
     static unsigned count = 1000000;
     Random r;
