@@ -1033,12 +1033,12 @@ private:
             SizeType n = 0;
             if (isNumber) {
                 for (size_t j = 0; j < token->length; j++) {
-                    SizeType m = n * 10 + static_cast<SizeType>(token->name[j] - '0');
-                    if (m < n) {   // overflow detection
+                    SizeType digit = static_cast<SizeType>(token->name[j] - '0');
+                    if (n > (~SizeType(0) - digit) / 10) {   // overflow detection
                         isNumber = false;
                         break;
                     }
-                    n = m;
+                    n = n * 10 + digit;
                 }
             }
 
