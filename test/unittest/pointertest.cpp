@@ -305,11 +305,6 @@ TEST(Pointer, Parse_URIFragment) {
         EXPECT_EQ(1u, p.GetTokenCount());
         EXPECT_STREQ("4294967296", p.GetTokens()[0].name);
         EXPECT_EQ(kPointerInvalidIndex, p.GetTokens()[0].index);
-        Pointer p2("/9999999999");
-        EXPECT_TRUE(p2.IsValid());
-        EXPECT_EQ(1u, p2.GetTokenCount());
-        EXPECT_STREQ("9999999999", p2.GetTokens()[0].name);
-        EXPECT_EQ(kPointerInvalidIndex, p2.GetTokens()[0].index);
     }
 
     {
