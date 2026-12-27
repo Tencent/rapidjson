@@ -748,8 +748,14 @@ public:
                 SizeType count = rhs.data_.a.size;
                 GenericValue* le = reinterpret_cast<GenericValue*>(allocator.Malloc(count * sizeof(GenericValue)));
                 const GenericValue<Encoding,SourceAllocator>* re = rhs.GetElementsPointer();
-                for (SizeType i = 0; i < count; i++)
+                SizeType i = 0;
+                struct Guard {
+                    GenericValue* e; SizeType* n;
+                    ~Guard() { if (e) { for (SizeType j = 0; j < *n; j++) e[j].~GenericValue(); Allocator::Free(e); } }
+                } guard = { le, &i };
+                for (; i < count; i++)
                     new (&le[i]) GenericValue(re[i], allocator, copyConstStrings);
+                guard.e = 0;
                 data_.f.flags = kArrayFlag;
                 data_.a.size = data_.a.capacity = count;
                 SetElementsPointer(le);
@@ -977,9 +983,8 @@ public:
     template <typename SourceAllocator>
     GenericValue& CopyFrom(const GenericValue<Encoding, SourceAllocator>& rhs, Allocator& allocator, bool copyConstStrings = false) {
         RAPIDJSON_ASSERT(static_cast<void*>(this) != static_cast<void const*>(&rhs));
-        this->~GenericValue();
-        new (this) GenericValue(rhs, allocator, copyConstStrings);
-        return *this;
+        GenericValue tmp(rhs, allocator, copyConstStrings);
+        return Swap(tmp);
     }
 
     //! Exchange the contents of this value with those of other.
@@ -2192,7 +2197,9 @@ private:
         Map **newMap = static_cast<Map**>(allocator.Malloc(GetMapLayoutSize(newCapacity)));
         GetMapCapacity(*newMap) = newCapacity;
         if (!oldMap) {
+            struct Guard { Map** m; ~Guard() { if (m) Allocator::Free(m); } } guard = { newMap };
             *newMap = new (allocator.Malloc(sizeof(Map))) Map(MapLess(), allocator);
+            guard.m = 0;
         }
         else {
             *newMap = *oldMap;
@@ -2387,13 +2394,28 @@ private:
         Map* &map = GetMap(lm);
         MapIterator* mit = GetMapIterators(map);
 #endif
-        for (SizeType i = 0; i < count; i++) {
+        SizeType i = 0;
+        struct Guard {
+            Member* m; SizeType* n; int done;
+            ~Guard() { if (m) { for (SizeType j = 0; j < *n; j++) m[j].~Member(); if (done == 2) m[*n].~Member(); else if (done == 1) m[*n].name.~GenericValue();
+#if RAPIDJSON_USE_MEMBERSMAP
+                Map** map = &GetMap(m); (*map)->~Map(); Allocator::Free(*map); Allocator::Free(map);
+#else
+                Allocator::Free(m);
+#endif
+            } }
+        } guard = { lm, &i, 0 };
+        for (; i < count; i++) {
             new (&lm[i].name) GenericValue(rm[i].name, allocator, copyConstStrings);
+            guard.done = 1;
             new (&lm[i].value) GenericValue(rm[i].value, allocator, copyConstStrings);
+            guard.done = 2;
 #if RAPIDJSON_USE_MEMBERSMAP
             new (&mit[i]) MapIterator(map->insert(MapPair(lm[i].name.data_, i)));
 #endif
+            guard.done = 0;
         }
+        guard.m = 0;
         data_.o.size = data_.o.capacity = count;
         SetMembersPointer(lm);
     }
