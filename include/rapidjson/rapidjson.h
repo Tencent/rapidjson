@@ -330,9 +330,12 @@
     This optimization uses the fact that current X86-64 architecture only implement lower 48-bit virtual address.
     The higher 16-bit can be used for storing other data.
     \c GenericValue uses this optimization to reduce its size form 24 bytes to 16 bytes in 64-bit architecture.
+
+    It is disabled on Solaris and illumos, where user space also covers the upper half of the address space
+    (e.g. the stack is at 0xFFFFFC7F...), so the higher 16 bits of a pointer are not always zero.
 */
 #ifndef RAPIDJSON_48BITPOINTER_OPTIMIZATION
-#if defined(__amd64__) || defined(__amd64) || defined(__x86_64__) || defined(__x86_64) || defined(_M_X64) || defined(_M_AMD64)
+#if !defined(__sun) && (defined(__amd64__) || defined(__amd64) || defined(__x86_64__) || defined(__x86_64) || defined(_M_X64) || defined(_M_AMD64))
 #define RAPIDJSON_48BITPOINTER_OPTIMIZATION 1
 #else
 #define RAPIDJSON_48BITPOINTER_OPTIMIZATION 0
