@@ -584,7 +584,7 @@ inline bool Writer<StringBuffer>::WriteDouble(double d) {
 #if defined(RAPIDJSON_SSE2) || defined(RAPIDJSON_SSE42)
 template<>
 inline bool Writer<StringBuffer>::ScanWriteUnescapedString(StringStream& is, size_t length) {
-    if (length < 16)
+    if (kWriteDefaultFlags & kWriteValidateEncodingFlag)
         return RAPIDJSON_LIKELY(is.Tell() < length);
 
     if (!RAPIDJSON_LIKELY(is.Tell() < length))
@@ -592,60 +592,56 @@ inline bool Writer<StringBuffer>::ScanWriteUnescapedString(StringStream& is, siz
 
     const char* p = is.src_;
     const char* end = is.head_ + length;
-    const char* nextAligned = reinterpret_cast<const char*>((reinterpret_cast<size_t>(p) + 15) & static_cast<size_t>(~15));
-    const char* endAligned = reinterpret_cast<const char*>(reinterpret_cast<size_t>(end) & static_cast<size_t>(~15));
-    if (nextAligned > end)
-        return true;
+    const size_t remaining = static_cast<size_t>(end - p);
+    char* out = os_->PushUnsafe(remaining);
 
-    while (p != nextAligned)
-        if (*p < 0x20 || *p == '\"' || *p == '\\') {
-            is.src_ = p;
-            return RAPIDJSON_LIKELY(is.Tell() < length);
-        }
-        else
-            os_->PutUnsafe(*p++);
+    if (remaining >= 16) {
+        const __m128i dq = _mm_set1_epi8('\"');
+        const __m128i bs = _mm_set1_epi8('\\');
+        const __m128i sp = _mm_set1_epi8(0x1F);
 
-    // The rest of string using SIMD
-    static const char dquote[16] = { '\"', '\"', '\"', '\"', '\"', '\"', '\"', '\"', '\"', '\"', '\"', '\"', '\"', '\"', '\"', '\"' };
-    static const char bslash[16] = { '\\', '\\', '\\', '\\', '\\', '\\', '\\', '\\', '\\', '\\', '\\', '\\', '\\', '\\', '\\', '\\' };
-    static const char space[16]  = { 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F };
-    const __m128i dq = _mm_loadu_si128(reinterpret_cast<const __m128i *>(&dquote[0]));
-    const __m128i bs = _mm_loadu_si128(reinterpret_cast<const __m128i *>(&bslash[0]));
-    const __m128i sp = _mm_loadu_si128(reinterpret_cast<const __m128i *>(&space[0]));
-
-    for (; p != endAligned; p += 16) {
-        const __m128i s = _mm_load_si128(reinterpret_cast<const __m128i *>(p));
-        const __m128i t1 = _mm_cmpeq_epi8(s, dq);
-        const __m128i t2 = _mm_cmpeq_epi8(s, bs);
-        const __m128i t3 = _mm_cmpeq_epi8(_mm_max_epu8(s, sp), sp); // s < 0x20 <=> max(s, 0x1F) == 0x1F
-        const __m128i x = _mm_or_si128(_mm_or_si128(t1, t2), t3);
-        unsigned short r = static_cast<unsigned short>(_mm_movemask_epi8(x));
-        if (RAPIDJSON_UNLIKELY(r != 0)) {   // some of characters is escaped
-            SizeType len;
+        const char* const end16 = p + (remaining & ~static_cast<size_t>(15));
+        for (; p != end16; p += 16, out += 16) {
+            const __m128i s = _mm_loadu_si128(reinterpret_cast<const __m128i *>(p));
+            const __m128i t1 = _mm_cmpeq_epi8(s, dq);
+            const __m128i t2 = _mm_cmpeq_epi8(s, bs);
+            const __m128i t3 = _mm_cmpeq_epi8(_mm_max_epu8(s, sp), sp); // s < 0x20 <=> max(s, 0x1F) == 0x1F
+            const __m128i x = _mm_or_si128(_mm_or_si128(t1, t2), t3);
+            unsigned r = static_cast<unsigned>(_mm_movemask_epi8(x));
+            _mm_storeu_si128(reinterpret_cast<__m128i *>(out), s);
+            if (RAPIDJSON_UNLIKELY(r != 0)) {   // some of characters is escaped
+                size_t len;
 #ifdef _MSC_VER         // Find the index of first escaped
-            unsigned long offset;
-            _BitScanForward(&offset, r);
-            len = offset;
+                unsigned long offset;
+                _BitScanForward(&offset, static_cast<unsigned long>(r));
+                len = static_cast<size_t>(offset);
 #else
-            len = static_cast<SizeType>(__builtin_ffs(r) - 1);
+                len = static_cast<size_t>(__builtin_ctz(r));
 #endif
-            char* q = reinterpret_cast<char*>(os_->PushUnsafe(len));
-            for (size_t i = 0; i < len; i++)
-                q[i] = p[i];
-
-            p += len;
-            break;
+                p += len;
+                os_->Pop(static_cast<size_t>(end - p));
+                is.src_ = p;
+                return true;
+            }
         }
-        _mm_storeu_si128(reinterpret_cast<__m128i *>(os_->PushUnsafe(16)), s);
+    }
+
+    while (p < end) {
+        if (RAPIDJSON_UNLIKELY(static_cast<unsigned char>(*p) < 0x20 || *p == '\"' || *p == '\\')) {
+            os_->Pop(static_cast<size_t>(end - p));
+            is.src_ = p;
+            return true;
+        }
+        *out++ = *p++;
     }
 
     is.src_ = p;
-    return RAPIDJSON_LIKELY(is.Tell() < length);
+    return false;
 }
 #elif defined(RAPIDJSON_NEON)
 template<>
 inline bool Writer<StringBuffer>::ScanWriteUnescapedString(StringStream& is, size_t length) {
-    if (length < 16)
+    if (kWriteDefaultFlags & kWriteValidateEncodingFlag)
         return RAPIDJSON_LIKELY(is.Tell() < length);
 
     if (!RAPIDJSON_LIKELY(is.Tell() < length))
@@ -653,62 +649,54 @@ inline bool Writer<StringBuffer>::ScanWriteUnescapedString(StringStream& is, siz
 
     const char* p = is.src_;
     const char* end = is.head_ + length;
-    const char* nextAligned = reinterpret_cast<const char*>((reinterpret_cast<size_t>(p) + 15) & static_cast<size_t>(~15));
-    const char* endAligned = reinterpret_cast<const char*>(reinterpret_cast<size_t>(end) & static_cast<size_t>(~15));
-    if (nextAligned > end)
-        return true;
+    const size_t remaining = static_cast<size_t>(end - p);
+    char* out = os_->PushUnsafe(remaining);
 
-    while (p != nextAligned)
-        if (*p < 0x20 || *p == '\"' || *p == '\\') {
-            is.src_ = p;
-            return RAPIDJSON_LIKELY(is.Tell() < length);
-        }
-        else
-            os_->PutUnsafe(*p++);
+    if (remaining >= 16) {
+        const uint8x16_t s0 = vmovq_n_u8('"');
+        const uint8x16_t s1 = vmovq_n_u8('\\');
+        const uint8x16_t s3 = vmovq_n_u8(32);
 
-    // The rest of string using SIMD
-    const uint8x16_t s0 = vmovq_n_u8('"');
-    const uint8x16_t s1 = vmovq_n_u8('\\');
-    const uint8x16_t s2 = vmovq_n_u8('\b');
-    const uint8x16_t s3 = vmovq_n_u8(32);
+        const char* const end16 = p + (remaining & ~static_cast<size_t>(15));
+        for (; p != end16; p += 16, out += 16) {
+            const uint8x16_t s = vld1q_u8(reinterpret_cast<const uint8_t *>(p));
+            uint8x16_t x = vceqq_u8(s, s0);
+            x = vorrq_u8(x, vceqq_u8(s, s1));
+            x = vorrq_u8(x, vcltq_u8(s, s3));
 
-    for (; p != endAligned; p += 16) {
-        const uint8x16_t s = vld1q_u8(reinterpret_cast<const uint8_t *>(p));
-        uint8x16_t x = vceqq_u8(s, s0);
-        x = vorrq_u8(x, vceqq_u8(s, s1));
-        x = vorrq_u8(x, vceqq_u8(s, s2));
-        x = vorrq_u8(x, vcltq_u8(s, s3));
+            x = vrev64q_u8(x);                     // Rev in 64
+            uint64_t low = vgetq_lane_u64(vreinterpretq_u64_u8(x), 0);   // extract
+            uint64_t high = vgetq_lane_u64(vreinterpretq_u64_u8(x), 1);  // extract
 
-        x = vrev64q_u8(x);                     // Rev in 64
-        uint64_t low = vgetq_lane_u64(vreinterpretq_u64_u8(x), 0);   // extract
-        uint64_t high = vgetq_lane_u64(vreinterpretq_u64_u8(x), 1);  // extract
-
-        SizeType len = 0;
-        bool escaped = false;
-        if (low == 0) {
-            if (high != 0) {
-                uint32_t lz = internal::clzll(high);
-                len = 8 + (lz >> 3);
-                escaped = true;
+            vst1q_u8(reinterpret_cast<uint8_t *>(out), s);
+            if (RAPIDJSON_UNLIKELY((low | high) != 0)) {   // some of characters is escaped
+                size_t len;
+                if (low == 0) {
+                    uint32_t lz = internal::clzll(high);
+                    len = 8 + (lz >> 3);
+                } else {
+                    uint32_t lz = internal::clzll(low);
+                    len = lz >> 3;
+                }
+                p += len;
+                os_->Pop(static_cast<size_t>(end - p));
+                is.src_ = p;
+                return true;
             }
-        } else {
-            uint32_t lz = internal::clzll(low);
-            len = lz >> 3;
-            escaped = true;
         }
-        if (RAPIDJSON_UNLIKELY(escaped)) {   // some of characters is escaped
-            char* q = reinterpret_cast<char*>(os_->PushUnsafe(len));
-            for (size_t i = 0; i < len; i++)
-                q[i] = p[i];
+    }
 
-            p += len;
-            break;
+    while (p < end) {
+        if (RAPIDJSON_UNLIKELY(static_cast<unsigned char>(*p) < 0x20 || *p == '\"' || *p == '\\')) {
+            os_->Pop(static_cast<size_t>(end - p));
+            is.src_ = p;
+            return true;
         }
-        vst1q_u8(reinterpret_cast<uint8_t *>(os_->PushUnsafe(16)), s);
+        *out++ = *p++;
     }
 
     is.src_ = p;
-    return RAPIDJSON_LIKELY(is.Tell() < length);
+    return false;
 }
 #endif // RAPIDJSON_NEON
 
